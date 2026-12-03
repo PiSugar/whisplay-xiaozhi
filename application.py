@@ -366,7 +366,7 @@ class Application:
         log.info("application stopped")
 
     # ==================== Activation & Connection ====================
-    async def _activate_and_connect(self):
+    async def _activate_and_connect(self, *, silent: bool = False):
         """Ensure device is paired, then connect (WebSocket preferred, MQTT fallback).
 
         If XIAOZHI_WS_URL is configured, connect directly without OTA.
@@ -396,8 +396,7 @@ class Application:
             client.client_id = config.CLIENT_ID or self.ota.client_id
             self.client = client
             self._wire_callbacks()
-            await self._connect()
-            return
+            return await self._connect(silent=silent)
 
         # Always check with OTA server first to verify device is still paired.
         # If server says activation needed, saved credentials are stale.
@@ -421,7 +420,7 @@ class Application:
 
         if not creds:
             log.error("no credentials available after activation")
-            return
+            return False
 
         # Choose protocol: WebSocket preferred (matching py-xiaozhi).
         # MQTT as fallback if no WebSocket credentials.
@@ -446,11 +445,11 @@ class Application:
             client.client_id = creds.get("client_id", "")
         else:
             log.error("no valid transport credentials")
-            return
+            return False
 
         self.client = client
         self._wire_callbacks()
-        await self._connect()
+        return await self._connect(silent=silent)
 
     def _wire_callbacks(self):
         """Wire protocol callbacks to application handlers."""
@@ -548,10 +547,15 @@ class Application:
                 await asyncio.sleep(poll_interval)
         log.warning("activation polling timed out")
 
-    async def _connect(self):
-        """Connect to XiaoZhi server with retry."""
+    async def _connect(self, *, silent: bool = False) -> bool:
+        """Connect to XiaoZhi server with retry.
+
+        ``silent`` keeps the current idle screen during automatic reconnects so
+        a periodic server-side idle close does not flash status text.
+        """
         self._set_state(self.CONNECTING)
-        self._update_display(status="Connecting...", emoji="🔄")
+        if not silent:
+            self._update_display(status="Connecting...", emoji="🔄")
 
         retry_delay = 2
         max_retries = 10
@@ -561,7 +565,10 @@ class Application:
             try:
                 await self.client.connect()
                 self._set_state(self.IDLE)
-                self._update_display(status="Connected", emoji="😄", text="Press button to wake...")
+                if not silent:
+                    self._update_display(
+                        status="Connected", emoji="😄", text="Press button to wake..."
+                    )
 
                 # Start receive loop
                 self._receive_task = asyncio.create_task(self.client.receive_loop())
@@ -574,13 +581,14 @@ class Application:
                     self._listen_after_connect = False
                     self._keep_listening = True
                     await self._start_listening()
-                return
+                return True
             except Exception as e:
                 log.warning("connect failed (%d/%d): %s, retrying in %ds", attempt, max_retries, e, retry_delay)
-                self._update_display(
-                    status="Disconnected", emoji="❌",
-                    text=f"Retry {attempt}/{max_retries} in {retry_delay}s...\n{e}"
-                )
+                if not silent:
+                    self._update_display(
+                        status="Disconnected", emoji="❌",
+                        text=f"Retry {attempt}/{max_retries} in {retry_delay}s...\n{e}"
+                    )
                 await asyncio.sleep(retry_delay)
                 retry_delay = min(retry_delay * 2, 30)
 
@@ -588,6 +596,7 @@ class Application:
             log.error("connect failed after %d attempts", max_retries)
             self._set_state(self.IDLE)
             self._update_display(status="Disconnected", emoji="❌", text="Press button to retry...")
+        return False
 
     async def _on_goodbye(self):
         """Server sent goodbye — session ended gracefully. Don't reconnect."""
@@ -624,7 +633,8 @@ class Application:
             self._set_state(self.IDLE)
             self._update_display(status="Connected", emoji="\U0001f604", text="Press button to wake...")
             return
-        # Only auto-reconnect if user was actively interacting
+        # Reconnect immediately during an active turn; idle sessions are
+        # handled below so the device is ready for the next button press.
         if self._state == self.LISTENING:
             self._schedule_reconnect()
         elif self._state == self.SPEAKING:
@@ -638,10 +648,12 @@ class Application:
             self._set_state(self.IDLE)
             self._update_display(status="Connected", emoji="\U0001f604", text="Press button to wake...")
         else:
-            # Idle disconnect (server timeout) — wait for button press
-            log.info("idle disconnect, waiting for button press to reconnect")
+            # XiaoZhi closes idle sessions after about a minute. Reconnect in
+            # the background so the device stays ready without a button press;
+            # the idle screen is left untouched to avoid status flicker.
+            log.info("idle disconnect, reconnecting silently")
             self._set_state(self.IDLE)
-            self._update_display(status="xiaozhi", emoji="\U0001f604", text="Press button to wake...")
+            self._schedule_reconnect(silent=True)
 
     def _schedule_reconnect(self, *, silent: bool = False, resume_listening: bool = False):
         """Schedule reconnect outside protocol receive-loop callbacks."""
@@ -664,7 +676,8 @@ class Application:
             return
         self._reconnecting = True
         self._keep_listening = False
-        self._listen_after_connect = resume_listening
+        if resume_listening:
+            self._listen_after_connect = True
         try:
             log.warning("disconnected from server, reconnecting...")
             await self._stop_listening()
@@ -673,7 +686,7 @@ class Application:
                 self._set_state(self.IDLE)
                 self._update_display(status="Reconnecting...", emoji="🔄", text="")
             await asyncio.sleep(2)  # Brief delay before reconnecting
-            await self._activate_and_connect()
+            await self._activate_and_connect(silent=silent)
         except Exception as e:
             log.error("reconnect failed: %s", e)
             self._update_display(status="Disconnected", emoji="❌", text=str(e))
@@ -876,7 +889,10 @@ class Application:
     async def _handle_button_press(self):
         # If disconnected, trigger reconnect and auto-listen after
         if not self.client or not self.client.connected:
-            if not self._reconnecting:
+            if self._reconnecting:
+                # A background reconnect is already running; listen once done.
+                self._listen_after_connect = True
+            else:
                 self._schedule_reconnect(resume_listening=True)
             return
 

@@ -176,3 +176,49 @@ class ApplicationListeningStateTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ApplicationReconnectTests(unittest.IsolatedAsyncioTestCase):
+    def idle_app(self):
+        app = object.__new__(Application)
+        app._running = True
+        app._reconnecting = False
+        app._reconnect_task = None
+        app._listen_after_connect = False
+        app._state = app.IDLE
+        app._set_state = Mock()
+        app._update_display = Mock()
+        app._schedule_reconnect = Mock()
+        app.client = Mock(connected=False)
+        app.client._goodbye_received = False
+        return app
+
+    async def test_idle_disconnect_reconnects_without_button_press(self):
+        app = self.idle_app()
+        await app._on_disconnected()
+        app._schedule_reconnect.assert_called_once_with(silent=True)
+        app._update_display.assert_not_called()
+
+    async def test_button_press_during_background_reconnect_requests_listening(self):
+        app = self.idle_app()
+        app._reconnecting = True
+        await app._handle_button_press()
+        self.assertTrue(app._listen_after_connect)
+        app._schedule_reconnect.assert_not_called()
+
+    async def test_silent_connect_keeps_idle_screen(self):
+        app = object.__new__(Application)
+        app._running = True
+        app._receive_task = None
+        app._listen_after_connect = False
+        app._set_state = Mock()
+        app._update_display = Mock()
+        app._send_iot_descriptors = AsyncMock()
+        app.client = Mock()
+        app.client.connect = AsyncMock()
+        app.client.receive_loop = AsyncMock(return_value=None)
+
+        connected = await app._connect(silent=True)
+
+        self.assertTrue(connected)
+        app._update_display.assert_not_called()

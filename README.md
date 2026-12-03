@@ -120,6 +120,7 @@ The Whisplay Joy CENTER switch and the HAT button both start listening. The defa
 Notes:
 
 - When `whisplay-daemon` is running, the app renders into the daemon framebuffer and consumes its button, joystick, LED, and backlight events. If the daemon is not running, it uses SPI0 and the 40-pin GPIO header directly.
+- XiaoZhi closes idle sessions after about a minute; the app reconnects silently in the background so the next button press is ready immediately. If the gateway is unreachable when `run.sh` starts, it reassociates `wlan0` once before launching the app.
 - The buildroot image ships no libcairo, so SVG emoji are skipped; text, status icons, and the WiFi indicator still render.
 - The optional watercolor/robot UI needs the armv7 Rust renderer. When it is unavailable the app logs a warning and falls back to the classic UI.
 

@@ -4,7 +4,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 # Application version
-APP_VERSION = "1.5.2"
+APP_VERSION = "1.5.3"
 
 
 def _get(key: str, default: str = "") -> str:
