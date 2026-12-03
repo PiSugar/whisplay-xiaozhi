@@ -74,12 +74,10 @@ install_luckfox() {
 
     echo "=== Installing Python packages ==="
     # PyPI does not publish armv7 wheels for numpy/cryptography; piwheels does.
-    # cairosvg is intentionally skipped: this image has no libcairo, and the UI
-    # falls back to text-only emoji rendering when it is unavailable.
     pip_install --extra-index-url https://www.piwheels.org/simple --prefer-binary \
         "numpy>=1.24" "websockets>=12.0" "opuslib>=3.0.1" \
         "python-dotenv>=1.0" "requests>=2.31" "PySocks>=1.7" \
-        "paho-mqtt>=1.6" "cryptography>=41.0" "spidev>=3.6"
+        "paho-mqtt>=1.6" "cryptography>=41.0" "spidev>=3.6" "cairosvg>=2.7"
 
     if ! python -c "import gpiod" >/dev/null 2>&1; then
         echo "=== Installing dependency-free gpiod for standalone mode ==="
@@ -94,6 +92,9 @@ install_luckfox() {
 
     echo "=== Installing native BLAS and Opus libraries ==="
     python tools/install-luckfox-runtime.py --venv "$SCRIPT_DIR/venv"
+
+    echo "=== Installing Cairo SVG emoji runtime ==="
+    python tools/install-luckfox-cairo.py --venv "$SCRIPT_DIR/venv"
 
     echo "=== Downloading fonts ==="
     mkdir -p assets

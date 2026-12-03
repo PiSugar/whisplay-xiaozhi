@@ -121,7 +121,7 @@ Whisplay Joy 的摇杆中键和 HAT 按键都可以开始聆听。Luckfox 默认
 
 - 当 `whisplay-daemon` 运行时，应用使用 daemon 的 framebuffer 以及按键、摇杆、LED、背光事件；若 daemon 未运行，则直接使用 SPI0 和 40-pin GPIO。
 - 小智服务端会在空闲约一分钟后关闭会话，应用会在后台静默重连，下一次按键无需等待。若启动时网关不可达，`run.sh` 会先重新关联一次 `wlan0`。
-- buildroot 镜像没有 libcairo，SVG emoji 会被跳过；文字、状态图标和 WiFi 指示仍正常显示。
+- 安装脚本会把镜像里的 libcairo 运行库复制到虚拟环境，SVG emoji 与树莓派上一样正常显示；若镜像没有 libcairo，则回退为纯文字 emoji。
 - 可选的水彩球 / 机器人界面需要 armv7 的 Rust 渲染器；不可用时会打印警告并回退到经典界面。
 
 ## 项目结构
