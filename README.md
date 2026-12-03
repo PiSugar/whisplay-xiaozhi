@@ -111,6 +111,10 @@ The installer detects the board, creates an armv7 virtualenv, installs the armv7
 bash run.sh
 ```
 
+<p align="center">
+  <img src="doc/luckfox-final.png" alt="Whisplay XiaoZhi running on a Luckfox Lyra Zero W" width="176">
+</p>
+
 The Whisplay Joy CENTER switch and the HAT button both start listening. The default Luckfox login is `root` / `luckfox` (some images use `root` / `root`).
 
 Notes:

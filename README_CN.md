@@ -111,6 +111,10 @@ bash install.sh
 bash run.sh
 ```
 
+<p align="center">
+  <img src="doc/luckfox-final.png" alt="在 Luckfox Lyra Zero W 上运行的 Whisplay 小智" width="176">
+</p>
+
 Whisplay Joy 的摇杆中键和 HAT 按键都可以开始聆听。Luckfox 默认登录账号为 `root` / `luckfox`（部分镜像使用 `root` / `root`）。
 
 说明：
