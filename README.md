@@ -4,7 +4,7 @@
 
 <img width="200" alt="68747470733a2f2f646f63732e706973756761722e636f6d2f696d672f77686973706c61795f6c6f676f4034782d382e706e67" src="https://github.com/user-attachments/assets/b168a14c-71d4-473d-9fd9-196802bfc5e9" />
 
-XiaoZhi AI voice client for Raspberry Pi + Whisplay HAT + PiSugar battery.
+XiaoZhi AI voice client for Raspberry Pi or Luckfox Lyra Zero W + Whisplay HAT + PiSugar battery.
 
 Connects to the [XiaoZhi AI platform](https://xiaozhi.me) using OTA-provided WebSocket or MQTT credentials, providing a complete voice interaction pipeline: ASR (speech recognition), LLM (language model), and TTS (text-to-speech) — all in a pocket-sized device. A direct WebSocket endpoint can also be configured for a self-hosted server.
 
@@ -28,9 +28,10 @@ Connects to the [XiaoZhi AI platform](https://xiaozhi.me) using OTA-provided Web
 | Component | Description |
 |-----------|-------------|
 | Raspberry Pi | Zero 2W / Pi 4 / Pi 5 |
-| Whisplay HAT | PiSugar Whisplay HAT or Whisplay Plus |
+| Luckfox Lyra Zero W | RK3506B alternative host; Whisplay HAT or Whisplay Joy over the 40-pin header |
+| Whisplay HAT | PiSugar Whisplay HAT, Whisplay Joy, or Whisplay Plus |
 | PiSugar Battery | 1200mAh / 5000mAh |
-| WM8960 | Audio codec (built into HAT) |
+| WM8960 / ES8389 | Audio codec (built into HAT) |
 | Raspberry Pi Camera | Camera supported by `rpicam-still`/`rpicam-vid` or their `libcamera-*` equivalents (optional) |
 
 ## Quick Start
@@ -94,6 +95,30 @@ bash tools/set-plus-orientation.sh landscape
 bash tools/set-plus-orientation.sh portrait
 ```
 
+## Luckfox Lyra Zero W
+
+The Luckfox Lyra Zero W (RK3506B) uses the same Whisplay HAT / Whisplay Joy over its Raspberry Pi-compatible 40-pin header. Flash the Luckfox Whisplay image (it provides the `whisplaysound` ALSA card and the SPI0 overlay), then run the installer on the board as root:
+
+```bash
+git clone https://github.com/PiSugar/whisplay-xiaozhi.git
+cd whisplay-xiaozhi
+bash install.sh
+```
+
+The installer detects the board, creates an armv7 virtualenv, installs the armv7 wheels and the native libopus/BLAS libraries, downloads the UI font, and registers `whisplay-xiaozhi` with `whisplay-daemon`. Launch it from the daemon app list or run:
+
+```bash
+bash run.sh
+```
+
+The Whisplay Joy CENTER switch and the HAT button both start listening. The default Luckfox login is `root` / `luckfox` (some images use `root` / `root`).
+
+Notes:
+
+- When `whisplay-daemon` is running, the app renders into the daemon framebuffer and consumes its button, joystick, LED, and backlight events. If the daemon is not running, it uses SPI0 and the 40-pin GPIO header directly.
+- The buildroot image ships no libcairo, so SVG emoji are skipped; text, status icons, and the WiFi indicator still render.
+- The optional watercolor/robot UI needs the armv7 Rust renderer. When it is unavailable the app logs a warning and falls back to the classic UI.
+
 ## Project Structure
 
 ```
@@ -112,6 +137,7 @@ whisplay-xiaozhi/
 │   └── audio_player.py     # Speaker playback (sox)
 ├── hardware/
 │   ├── whisplay_board.py   # Whisplay HAT hardware abstraction
+│   ├── whisplay_daemon.py  # whisplay-daemon framebuffer/input adapter
 │   ├── battery.py          # PiSugar battery monitor
 │   └── led_controller.py   # RGB LED controller
 ├── display/
@@ -127,6 +153,8 @@ whisplay-xiaozhi/
 │   └── logo.png            # Startup logo
 ├── service/
 │   └── whisplay-xiaozhi@.service  # systemd service
+├── tools/
+│   └── install-luckfox-runtime.py # armv7 libopus/BLAS installer
 ├── requirements.txt
 ├── install.sh
 ├── run.sh

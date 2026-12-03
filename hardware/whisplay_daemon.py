@@ -198,6 +198,37 @@ class WhisplayDaemonProxy:
         self._subscriber = threading.Thread(target=self._event_loop, daemon=True)
         self._subscriber.start()
 
+    def _set_button_state(self, down: bool):
+        if down == self._button_down:
+            return
+        self._button_down = down
+        callback = self.button_press_callback if down else self.button_release_callback
+        if callback:
+            callback()
+
+    def _handle_event(self, event: dict):
+        name = event.get("event")
+        payload = event.get("payload", {}) or {}
+        if name == "button_pressed":
+            self._set_button_state(True)
+        elif name == "button_released":
+            self._set_button_state(False)
+        elif name == "joystick_pressed":
+            # Whisplay Joy: the CENTER switch is the primary talk button.
+            if payload.get("direction") == "center":
+                self._set_button_state(True)
+        elif name == "joystick_released":
+            if payload.get("direction") == "center":
+                self._set_button_state(False)
+        elif name == "app_exit_requested":
+            if self.exit_request_callback:
+                self.exit_request_callback()
+        elif name == "app_focus_revoked":
+            self._session_token = None
+            self._detach_framebuffer()
+            if self.focus_revoked_callback:
+                self.focus_revoked_callback(payload)
+
     def _event_loop(self):
         while self._running:
             try:
@@ -212,25 +243,11 @@ class WhisplayDaemonProxy:
                     for line in reader:
                         if not self._running:
                             return
-                        event = json.loads(line.strip())
-                        name = event.get("event")
-                        payload = event.get("payload", {}) or {}
-                        if name == "button_pressed":
-                            self._button_down = True
-                            if self.button_press_callback:
-                                self.button_press_callback()
-                        elif name == "button_released":
-                            self._button_down = False
-                            if self.button_release_callback:
-                                self.button_release_callback()
-                        elif name == "app_exit_requested":
-                            if self.exit_request_callback:
-                                self.exit_request_callback()
-                        elif name == "app_focus_revoked":
-                            self._session_token = None
-                            self._detach_framebuffer()
-                            if self.focus_revoked_callback:
-                                self.focus_revoked_callback(payload)
+                        line = line.strip()
+                        if not line:
+                            continue
+                        event = json.loads(line)
+                        self._handle_event(event)
             except Exception:
                 time.sleep(0.5)
 

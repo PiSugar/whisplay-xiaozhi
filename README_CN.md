@@ -4,7 +4,7 @@
 
 <img width="200" alt="68747470733a2f2f646f63732e706973756761722e636f6d2f696d672f77686973706c61795f6c6f676f4034782d382e706e67" src="https://github.com/user-attachments/assets/b168a14c-71d4-473d-9fd9-196802bfc5e9" />
 
-基于树莓派 + Whisplay HAT + PiSugar 电池的小智AI语音客户端。
+基于树莓派或 Luckfox Lyra Zero W + Whisplay HAT + PiSugar 电池的小智AI语音客户端。
 
 使用 OTA 下发的 WebSocket 或 MQTT 凭据连接[小智AI平台](https://xiaozhi.me)，实现完整的语音交互流程：语音识别（ASR）、大模型对话（LLM）、语音合成（TTS），一个口袋大小的AI语音助手。也可以配置直连 WebSocket 地址连接自托管服务器。
 
@@ -28,9 +28,10 @@
 | 组件 | 说明 |
 |------|------|
 | 树莓派 | Zero 2W / Pi 4 / Pi 5 |
-| Whisplay HAT | PiSugar Whisplay HAT 或 Whisplay Plus |
+| Luckfox Lyra Zero W | 基于 RK3506B 的替代主机，通过 40-pin 排针连接 Whisplay HAT / Whisplay Joy |
+| Whisplay HAT | PiSugar Whisplay HAT、Whisplay Joy 或 Whisplay Plus |
 | PiSugar 电池 | 1200mAh / 5000mAh |
-| WM8960 | 音频编解码器（HAT 自带） |
+| WM8960 / ES8389 | 音频编解码器（HAT 自带） |
 | 树莓派摄像头 | `rpicam-still`/`rpicam-vid` 或对应 `libcamera-*` 命令支持的摄像头（可选） |
 
 ## 快速开始
@@ -94,6 +95,30 @@ bash tools/set-plus-orientation.sh landscape
 bash tools/set-plus-orientation.sh portrait
 ```
 
+## Luckfox Lyra Zero W
+
+Luckfox Lyra Zero W（RK3506B）通过兼容树莓派的 40-pin 排针连接 Whisplay HAT / Whisplay Joy。烧录 Luckfox Whisplay 镜像（自带 `whisplaysound` 声卡和 SPI0 overlay），然后在开发板上以 root 身份运行安装脚本：
+
+```bash
+git clone https://github.com/PiSugar/whisplay-xiaozhi.git
+cd whisplay-xiaozhi
+bash install.sh
+```
+
+安装脚本会识别开发板、创建 armv7 虚拟环境、安装 armv7 wheel 以及 libopus/BLAS 原生库、下载界面字体，并把 `whisplay-xiaozhi` 注册到 `whisplay-daemon`。之后可从 daemon 应用列表启动，或运行：
+
+```bash
+bash run.sh
+```
+
+Whisplay Joy 的摇杆中键和 HAT 按键都可以开始聆听。Luckfox 默认登录账号为 `root` / `luckfox`（部分镜像使用 `root` / `root`）。
+
+说明：
+
+- 当 `whisplay-daemon` 运行时，应用使用 daemon 的 framebuffer 以及按键、摇杆、LED、背光事件；若 daemon 未运行，则直接使用 SPI0 和 40-pin GPIO。
+- buildroot 镜像没有 libcairo，SVG emoji 会被跳过；文字、状态图标和 WiFi 指示仍正常显示。
+- 可选的水彩球 / 机器人界面需要 armv7 的 Rust 渲染器；不可用时会打印警告并回退到经典界面。
+
 ## 项目结构
 
 ```
@@ -112,6 +137,7 @@ whisplay-xiaozhi/
 │   └── audio_player.py     # 扬声器播放（sox）
 ├── hardware/
 │   ├── whisplay_board.py   # Whisplay HAT 硬件抽象
+│   ├── whisplay_daemon.py  # whisplay-daemon framebuffer/输入适配
 │   ├── battery.py          # PiSugar 电池监测
 │   └── led_controller.py   # RGB LED 控制
 ├── display/
@@ -127,6 +153,8 @@ whisplay-xiaozhi/
 │   └── logo.png            # 启动 Logo
 ├── service/
 │   └── whisplay-xiaozhi@.service  # systemd 服务
+├── tools/
+│   └── install-luckfox-runtime.py # armv7 libopus/BLAS 安装脚本
 ├── requirements.txt
 ├── install.sh
 ├── run.sh

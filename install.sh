@@ -11,6 +11,131 @@ command_exists() {
     command -v "$1" >/dev/null 2>&1
 }
 
+is_luckfox_board() {
+    [ -r /proc/device-tree/model ] || return 1
+    tr -d '\0' </proc/device-tree/model | grep -qi "Luckfox Lyra Zero W"
+}
+
+download_file() {
+    local url="$1"
+    local output="$2"
+    python3 - "$url" "$output" <<'PY'
+import sys
+import urllib.request
+
+url, output = sys.argv[1], sys.argv[2]
+request = urllib.request.Request(url, headers={"User-Agent": "whisplay-xiaozhi/1.0"})
+with urllib.request.urlopen(request, timeout=120) as response:
+    data = response.read()
+if not data:
+    raise SystemExit(f"empty download from {url}")
+with open(output, "wb") as handle:
+    handle.write(data)
+print(f"downloaded {output} ({len(data)} bytes)")
+PY
+}
+
+pip_install() {
+    if ! pip install "${PIP_RESUME_ARGS[@]}" --retries 10 --timeout 120 "$@"; then
+        echo "pip install failed, retrying without the local cache..."
+        pip install "${PIP_RESUME_ARGS[@]}" --no-cache-dir --retries 10 --timeout 120 "$@"
+    fi
+}
+
+install_luckfox() {
+    echo "=== Luckfox Lyra Zero W detected ==="
+    echo "Model: $(tr -d '\0' </proc/device-tree/model)"
+    if [ "$(id -u)" -ne 0 ]; then
+        echo "Warning: run this script as root so the daemon and ALSA devices are usable."
+    fi
+
+    local missing=0
+    for cmd in python3 sox ffmpeg unzip; do
+        if ! command_exists "$cmd"; then
+            echo "Missing required command: $cmd"
+            missing=1
+        fi
+    done
+    [ "$missing" -eq 0 ] || exit 1
+
+    echo "=== Creating Python virtual environment ==="
+    if [ ! -x venv/bin/python ]; then
+        python3 -m venv --system-site-packages venv
+    fi
+    source venv/bin/activate
+
+    # Slow or lossy Wi-Fi links can truncate the large armv7 wheels. pip 24.1+
+    # can resume a partial download; upgrade the bundled pip when possible.
+    python -m pip install --upgrade pip --retries 10 --timeout 120 >/dev/null 2>&1 || true
+    PIP_RESUME_ARGS=()
+    if pip install --help 2>/dev/null | grep -q -- "--resume-retries"; then
+        PIP_RESUME_ARGS=(--resume-retries 10)
+    fi
+
+    echo "=== Installing Python packages ==="
+    # PyPI does not publish armv7 wheels for numpy/cryptography; piwheels does.
+    # cairosvg is intentionally skipped: this image has no libcairo, and the UI
+    # falls back to text-only emoji rendering when it is unavailable.
+    pip_install --extra-index-url https://www.piwheels.org/simple --prefer-binary \
+        "numpy>=1.24" "websockets>=12.0" "opuslib>=3.0.1" \
+        "python-dotenv>=1.0" "requests>=2.31" "PySocks>=1.7" \
+        "paho-mqtt>=1.6" "cryptography>=41.0" "spidev>=3.6"
+
+    if ! python -c "import gpiod" >/dev/null 2>&1; then
+        echo "=== Installing dependency-free gpiod for standalone mode ==="
+        if [ -d /opt/whisplay/runtime/gpiod ]; then
+            local site_packages
+            site_packages=$(python -c 'import site; print(site.getsitepackages()[0])')
+            cp -r /opt/whisplay/runtime/gpiod "$site_packages/"
+        else
+            echo "gpiod not available; daemon mode still works and standalone mode is disabled."
+        fi
+    fi
+
+    echo "=== Installing native BLAS and Opus libraries ==="
+    python tools/install-luckfox-runtime.py --venv "$SCRIPT_DIR/venv"
+
+    echo "=== Downloading fonts ==="
+    mkdir -p assets
+    if [ ! -s assets/NotoSansSC-Bold.ttf ]; then
+        download_file \
+            "https://storage.whisplay.ai/whisplay-ai-chatbot/NotoSansSC-Bold.ttf" \
+            "assets/NotoSansSC-Bold.ttf"
+    else
+        echo "assets/NotoSansSC-Bold.ttf already exists, skipping."
+    fi
+
+    case "$(uname -m)" in
+        aarch64|arm64) WATERCOLOR_ARCH_DIR="linux-aarch64" ;;
+        armv7l|armv7) WATERCOLOR_ARCH_DIR="linux-armv7l" ;;
+        *)
+            echo "Unsupported Luckfox architecture: $(uname -m)" >&2
+            exit 1
+            ;;
+    esac
+    if [ -f "rust/watercolor_renderer/prebuilt/$WATERCOLOR_ARCH_DIR/_watercolor_rust.so" ]; then
+        cp "rust/watercolor_renderer/prebuilt/$WATERCOLOR_ARCH_DIR/_watercolor_rust.so" \
+            display/_watercolor_rust.so
+        echo "Installed prebuilt Rust renderer for $(uname -m)"
+    else
+        echo "No prebuilt Rust renderer for $(uname -m); the classic UI works without it."
+    fi
+
+    echo "=== Creating .env from template ==="
+    if [ ! -f .env ]; then
+        cp .env.template .env
+        echo "Created .env from template"
+    else
+        echo ".env already exists, skipping"
+    fi
+
+    register_daemon_app
+
+    echo "=== Done ==="
+    echo "Launch xiaozhi from the Whisplay daemon app list, or run: bash run.sh"
+    echo "On first boot, the LCD will show a verification code — enter it on xiaozhi.me to pair."
+}
+
 register_daemon_app() {
     local socket_path="/tmp/whisplay-daemon.sock"
     local app_id="whisplay-xiaozhi"
@@ -55,6 +180,11 @@ except Exception as e:
     print("whisplay-daemon app.register error:", e)
 EOF
 }
+
+if is_luckfox_board; then
+    install_luckfox
+    exit 0
+fi
 
 echo "=== Installing system dependencies ==="
 sudo apt-get update

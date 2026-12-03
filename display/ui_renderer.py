@@ -179,30 +179,46 @@ class UIRenderer(threading.Thread):
             self._line_height = asc + desc
 
         if self.ui_style == "watercolor":
-            self._watercolor = create_watercolor_renderer(
-                threads=config.WATERCOLOR_THREADS,
-                width=self.board.LCD_WIDTH,
-                height=self.board.LCD_HEIGHT,
-                diameter=config.WATERCOLOR_DIAMETER,
-                render_scale=config.WATERCOLOR_RENDER_SCALE,
-                smooth_fbm=config.WATERCOLOR_SMOOTH_FBM,
-                temporal_3d=config.WATERCOLOR_TEMPORAL_3D,
-                audio_reactivity=config.WATERCOLOR_AUDIO_REACTIVITY,
-                speech_motion=config.WATERCOLOR_SPEECH_MOTION,
-                caption_font_path=resolved,
-                caption_font_size=config.WATERCOLOR_CAPTION_FONT_SIZE,
-                caption_offset_x=config.WATERCOLOR_CAPTION_OFFSET_X,
-            )
+            try:
+                self._watercolor = create_watercolor_renderer(
+                    threads=config.WATERCOLOR_THREADS,
+                    width=self.board.LCD_WIDTH,
+                    height=self.board.LCD_HEIGHT,
+                    diameter=config.WATERCOLOR_DIAMETER,
+                    render_scale=config.WATERCOLOR_RENDER_SCALE,
+                    smooth_fbm=config.WATERCOLOR_SMOOTH_FBM,
+                    temporal_3d=config.WATERCOLOR_TEMPORAL_3D,
+                    audio_reactivity=config.WATERCOLOR_AUDIO_REACTIVITY,
+                    speech_motion=config.WATERCOLOR_SPEECH_MOTION,
+                    caption_font_path=resolved,
+                    caption_font_size=config.WATERCOLOR_CAPTION_FONT_SIZE,
+                    caption_offset_x=config.WATERCOLOR_CAPTION_OFFSET_X,
+                )
+            except Exception as exc:
+                log.warning(
+                    "watercolor renderer unavailable, falling back to classic UI: %s",
+                    exc,
+                )
+                self.ui_style = "classic"
+                self.fps = 30
 
         if self.ui_style == "robot":
-            self._robot = RustRobotRenderer(
-                width=self.board.LCD_WIDTH,
-                height=self.board.LCD_HEIGHT,
-                diameter=config.WATERCOLOR_DIAMETER,
-                caption_font_path=resolved,
-                caption_font_size=config.WATERCOLOR_CAPTION_FONT_SIZE,
-                caption_offset_x=config.WATERCOLOR_CAPTION_OFFSET_X,
-            )
+            try:
+                self._robot = RustRobotRenderer(
+                    width=self.board.LCD_WIDTH,
+                    height=self.board.LCD_HEIGHT,
+                    diameter=config.WATERCOLOR_DIAMETER,
+                    caption_font_path=resolved,
+                    caption_font_size=config.WATERCOLOR_CAPTION_FONT_SIZE,
+                    caption_offset_x=config.WATERCOLOR_CAPTION_OFFSET_X,
+                )
+            except Exception as exc:
+                log.warning(
+                    "robot renderer unavailable, falling back to classic UI: %s",
+                    exc,
+                )
+                self.ui_style = "classic"
+                self.fps = 30
 
         # Show startup screen
         self._render_logo()

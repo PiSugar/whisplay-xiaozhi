@@ -1,22 +1,31 @@
+import glob
 import spidev
 import time
 import os
 import threading
 import gpiod
 
-# Detect gpiod API version: v1 has LINE_REQ_DIR_OUT; v2 has LineSettings
+# Detect gpiod API version: v1 has LINE_REQ_DIR_OUT; v2 has LineSettings.
+# Buildroot images can ship the dependency-free PyPI gpiod 1.5.x module, whose
+# API follows libgpiod's C++ bindings (chip/line_request) instead.
 _GPIOD_V2 = hasattr(gpiod, 'LineSettings')
+_GPIOD_PURE = not hasattr(gpiod, 'Chip') and hasattr(gpiod, 'chip')
 
 if _GPIOD_V2:
     from gpiod.line import Direction, Value, Bias
 
 
 # ==================== Platform Detection ====================
-def _detect_platform():
-    """Detect hardware platform type"""
+def _detect_platform(
+    model_path="/proc/device-tree/model",
+    compatible_path="/proc/device-tree/compatible",
+):
+    """Detect hardware platform type."""
     try:
-        with open("/proc/device-tree/model", "r") as f:
+        with open(model_path, "r") as f:
             model = f.read().strip('\0').strip()
+            if "luckfox lyra zero w" in model.lower():
+                return "luckfox", model
             if "Raspberry" in model:
                 return "rpi", model
             elif "Radxa" in model:
@@ -25,8 +34,11 @@ def _detect_platform():
         pass
     # Also check compatible string (some SoCs use non-descriptive model names)
     try:
-        with open("/proc/device-tree/compatible", "r") as f:
+        with open(compatible_path, "r") as f:
             compat = f.read()
+            if "luckfox,lyra-zero-w" in compat.lower() or \
+                    "luckfox-lyra-zero-w" in compat.lower():
+                return "luckfox", "Luckfox Lyra Zero W"
             if "radxa" in compat.lower():
                 # Extract first compatible string as readable model name
                 parts = compat.split('\0')
@@ -84,6 +96,37 @@ RADXA_CUBIE_A7Z_PIN_MAP = {
     31: (0, 35),   32: (1, 37),   33: (1, 35),   35: (0, 38),
     36: (0, 36),   37: (1, 36),   38: (0, 40),   40: (0, 39),
 }
+
+# Luckfox Lyra Zero W (RK3506B), official 40-pin header schematic.
+# Offsets are native GPIO bank offsets, NOT RM_IO numbers: RMIO22/23 map to
+# GPIO0_C6/C7 and RMIO29 maps to GPIO1_D1, for example.
+LUCKFOX_LYRA_ZERO_W_PIN_MAP = {
+    3: (0, 0),    5: (0, 1),    7: (0, 2),    8: (0, 22),
+    10: (0, 23),  11: (0, 3),   12: (0, 14),  13: (0, 4),
+    15: (0, 5),   16: (0, 13),  18: (0, 12),  19: (0, 6),
+    21: (0, 7),   22: (0, 11),  23: (0, 8),   24: (0, 10),
+    26: (0, 9),   27: (1, 9),   28: (1, 27),  29: (1, 10),
+    31: (1, 11),  32: (1, 26),  33: (1, 18),  35: (0, 16),
+    36: (1, 25),  37: (1, 19),  38: (0, 17),  40: (0, 18),
+}
+
+
+def _find_spi_device(controller, chip_select, fallback_bus, sys_class_spidev="/sys/class/spidev"):
+    """Resolve the Linux SPI bus number assigned to a DT controller.
+
+    Bus numbering is dynamic: SPI0 may be exposed as /dev/spidev0.0 even when
+    it is not the first enabled controller. Match the DT node before falling
+    back to the conventional bus number.
+    """
+    suffix = f"/spi@{controller}/spidev@{chip_select}"
+    for class_path in glob.glob(os.path.join(sys_class_spidev, "spidev*.*")):
+        of_node = os.path.realpath(os.path.join(class_path, "device", "of_node"))
+        if of_node.endswith(suffix):
+            name = os.path.basename(class_path)
+            bus_cs = name.removeprefix("spidev").split(".", 1)
+            if len(bus_cs) == 2 and all(part.isdigit() for part in bus_cs):
+                return int(bus_cs[0]), int(bus_cs[1])
+    return fallback_bus, chip_select
 
 
 def _detect_radxa_board():
@@ -144,6 +187,13 @@ def _request_output(chip, line_offset, consumer='whisplay'):
         )
         req = chip.request_lines(consumer=consumer, config={line_offset: settings})
         return _LineHandle(v2_request=req, v2_offset=line_offset)
+    elif _GPIOD_PURE:
+        line = chip.get_line(line_offset)
+        config = gpiod.line_request()
+        config.consumer = consumer
+        config.request_type = gpiod.line_request.DIRECTION_OUTPUT
+        line.request(config, default_val=0)
+        return _LineHandle(v1_line=line)
     else:
         line = chip.get_line(line_offset)
         line.request(consumer=consumer, type=gpiod.LINE_REQ_DIR_OUT, default_val=0)
@@ -161,6 +211,18 @@ def _request_input(chip, line_offset, consumer='whisplay-btn'):
             settings = gpiod.LineSettings(direction=Direction.INPUT)
         req = chip.request_lines(consumer=consumer, config={line_offset: settings})
         return _LineHandle(v2_request=req, v2_offset=line_offset)
+    elif _GPIOD_PURE:
+        line = chip.get_line(line_offset)
+        config = gpiod.line_request()
+        config.consumer = consumer
+        config.request_type = gpiod.line_request.DIRECTION_INPUT
+        config.flags = gpiod.line_request.FLAG_BIAS_DISABLE
+        try:
+            line.request(config)
+        except OSError:
+            config.flags = 0
+            line.request(config)
+        return _LineHandle(v1_line=line)
     else:
         line = chip.get_line(line_offset)
         try:
@@ -269,6 +331,12 @@ class WhisplayBoard:
                 self._spi_bus = 3   # SPI3, CS0 (RK3566 Radxa Zero 3W)
                 self._spi_cs = 0
                 self._spi_speed = 48_000_000
+        elif self.platform == "luckfox":
+            self._pin_map = LUCKFOX_LYRA_ZERO_W_PIN_MAP
+            self._spi_bus, self._spi_cs = _find_spi_device(
+                "ff120000", 0, fallback_bus=0
+            )  # SPI0 CS0 routed through the RK3506 Matrix IO
+            self._spi_speed = 48_000_000
         else:
             raise RuntimeError(
                 f"Unsupported platform: {self.platform}\n"
@@ -302,7 +370,8 @@ class WhisplayBoard:
                 raise RuntimeError(f"Physical pin {pin} is not defined in pin map")
             chip_num, _ = self._pin_map[pin]
             if chip_num not in self._gpio_chips:
-                self._gpio_chips[chip_num] = gpiod.Chip(f'/dev/gpiochip{chip_num}')
+                chip_type = gpiod.chip if _GPIOD_PURE else gpiod.Chip
+                self._gpio_chips[chip_num] = chip_type(f'/dev/gpiochip{chip_num}')
 
         # Request output pins
         output_pins = [self.DC_PIN, self.RST_PIN, self.LED_PIN,
@@ -389,6 +458,9 @@ class WhisplayBoard:
                     self.backlight_mode = True  # Use PWM mode
             elif self.platform == "radxa":
                 # Radxa uses software PWM mode
+                self.backlight_mode = True
+            elif self.platform == "luckfox":
+                # RK3506 header has no hardware PWM wired to the HAT backlight
                 self.backlight_mode = True
             else:
                 self.backlight_mode = True

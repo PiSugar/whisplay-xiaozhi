@@ -13,7 +13,8 @@ from PIL import Image, ImageDraw, ImageFont
 
 try:
     import cairosvg
-except ImportError:
+except (ImportError, OSError):
+    # OSError: cairocffi is installed but the system lacks libcairo.
     cairosvg = None
 
 
