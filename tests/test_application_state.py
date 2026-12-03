@@ -193,11 +193,21 @@ class ApplicationReconnectTests(unittest.IsolatedAsyncioTestCase):
         app.client._goodbye_received = False
         return app
 
-    async def test_idle_disconnect_reconnects_without_button_press(self):
+    async def test_luckfox_idle_disconnect_reconnects_without_button_press(self):
         app = self.idle_app()
-        await app._on_disconnected()
+        with patch("application.config.IS_LUCKFOX", True):
+            await app._on_disconnected()
         app._schedule_reconnect.assert_called_once_with(silent=True)
         app._update_display.assert_not_called()
+
+    async def test_raspberry_pi_idle_disconnect_waits_for_button(self):
+        app = self.idle_app()
+        with patch("application.config.IS_LUCKFOX", False):
+            await app._on_disconnected()
+        app._schedule_reconnect.assert_not_called()
+        app._update_display.assert_called_once_with(
+            status="xiaozhi", emoji="\U0001f604", text="Press button to wake..."
+        )
 
     async def test_button_press_during_background_reconnect_requests_listening(self):
         app = self.idle_app()

@@ -7,6 +7,24 @@ load_dotenv()
 APP_VERSION = "1.5.5"
 
 
+def _detect_luckfox() -> bool:
+    """True on the Luckfox Lyra Zero W buildroot image."""
+    try:
+        with open("/proc/device-tree/model", "rb") as handle:
+            if b"luckfox lyra zero w" in handle.read().lower():
+                return True
+    except OSError:
+        pass
+    try:
+        with open("/proc/device-tree/compatible", "rb") as handle:
+            return b"luckfox,lyra-zero-w" in handle.read().lower()
+    except OSError:
+        return False
+
+
+IS_LUCKFOX = _detect_luckfox()
+
+
 def _get(key: str, default: str = "") -> str:
     return os.getenv(key, default).strip()
 

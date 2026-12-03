@@ -649,12 +649,20 @@ class Application:
             self._set_state(self.IDLE)
             self._update_display(status="Connected", emoji="\U0001f604", text="Press button to wake...")
         else:
-            # XiaoZhi closes idle sessions after about a minute. Reconnect in
-            # the background so the device stays ready without a button press;
-            # the idle screen is left untouched to avoid status flicker.
-            log.info("idle disconnect, reconnecting silently")
             self._set_state(self.IDLE)
-            self._schedule_reconnect(silent=True)
+            if config.IS_LUCKFOX:
+                # The Luckfox is mains-powered and the server closes idle
+                # sessions after about a minute. Reconnect in the background
+                # so the device stays ready without a button press; leave the
+                # idle screen untouched to avoid status flicker.
+                log.info("idle disconnect, reconnecting silently")
+                self._schedule_reconnect(silent=True)
+            else:
+                # Preserve the Raspberry Pi behavior: wait for a button press.
+                log.info("idle disconnect, waiting for button press to reconnect")
+                self._update_display(
+                    status="xiaozhi", emoji="\U0001f604", text="Press button to wake..."
+                )
 
     def _schedule_reconnect(self, *, silent: bool = False, resume_listening: bool = False):
         """Schedule reconnect outside protocol receive-loop callbacks."""
