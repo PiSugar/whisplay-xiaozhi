@@ -34,8 +34,9 @@ ensure_luckfox_network() {
 if [ -d "venv" ]; then
     source venv/bin/activate
     # Luckfox Lyra Zero W has no system BLAS/libopus; install.sh places them
-    # in venv/lib so numpy and opuslib can be loaded.
-    if [ -d "venv/lib" ]; then
+    # in venv/lib. Only extend the loader path when those files are present so
+    # Raspberry Pi keeps its normal system library lookup.
+    if [ -f "venv/lib/libopenblas.so.0" ] || [ -f "venv/lib/libopus.so.0" ]; then
         export LD_LIBRARY_PATH="$SCRIPT_DIR/venv/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
     fi
 fi
