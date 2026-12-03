@@ -206,6 +206,29 @@ class ApplicationReconnectTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(app._listen_after_connect)
         app._schedule_reconnect.assert_not_called()
 
+    async def test_stt_strips_leading_unrenderable_symbols(self):
+        app = object.__new__(Application)
+        app._state = app.LISTENING
+        app._stop_listening = AsyncMock()
+        app._update_display = Mock()
+
+        await app._on_stt("\ufeff\u200b🗣️\ufe0f \ufffd 你好")
+
+        app._update_display.assert_any_call(
+            text="你好", user_text="你好"
+        )
+
+    async def test_empty_stt_is_ignored_without_stopping_listen(self):
+        app = object.__new__(Application)
+        app._state = app.LISTENING
+        app._stop_listening = AsyncMock()
+        app._update_display = Mock()
+
+        await app._on_stt("\ufeff\u200b🗣️\ufe0f \ufffd")
+
+        app._stop_listening.assert_not_awaited()
+        app._update_display.assert_not_called()
+
     async def test_silent_connect_keeps_idle_screen(self):
         app = object.__new__(Application)
         app._running = True

@@ -6,7 +6,6 @@ import os
 import subprocess
 import tempfile
 import time
-import unicodedata
 from collections import Counter
 from functools import cache
 from pathlib import Path
@@ -15,7 +14,12 @@ from PIL import Image, ImageDraw
 
 import config
 from display.plus_canvas import CANVAS_CSS, PlusCanvas
-from display.text_utils import ASSETS_DIR, TOOL_TAG_RE, get_emoji_image
+from display.text_utils import (
+    ASSETS_DIR,
+    TOOL_TAG_RE,
+    clean_user_text,
+    get_emoji_image,
+)
 from display.ui_renderer import DisplayState
 
 log = logging.getLogger(__name__)
@@ -129,12 +133,8 @@ def _save_rotation(path, rotation):
             temporary.unlink(missing_ok=True)
 
 
-def _clean_user_text(text):
-    for index, char in enumerate(text):
-        if (char.isspace() or char in "🗣︎️\ufffd" or unicodedata.category(char) in ("Cc", "Cf")):
-            continue
-        return text[index:].rstrip()
-    return ""
+# Kept as a private alias for the transcript tests and callers in this module.
+_clean_user_text = clean_user_text
 
 
 @cache

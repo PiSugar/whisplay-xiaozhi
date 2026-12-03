@@ -61,6 +61,18 @@ def _emoji_filename(char: str) -> str:
     return "-".join(f"{ord(c):x}" for c in char) + ".svg"
 
 
+def _emoji_filenames(char: str):
+    """Yield possible SVG filenames, preferring the exact code point sequence.
+
+    The icon set stores most emoji without a variation selector (for example
+    ``1f5e3.svg``), while the text sent by the server often includes U+FE0F.
+    """
+    yield _emoji_filename(char)
+    stripped = char.replace("\ufe0e", "").replace("\ufe0f", "")
+    if stripped and stripped != char:
+        yield _emoji_filename(stripped)
+
+
 def _is_emoji(char: str) -> bool:
     return unicodedata.category(char) in ("So", "Sk") or ord(char) > 0x1F000
 
@@ -68,14 +80,40 @@ def _is_emoji(char: str) -> bool:
 def get_emoji_image(char: str, size: int) -> Image.Image | None:
     if cairosvg is None:
         return None
-    path = os.path.join(EMOJI_SVG_DIR, _emoji_filename(char))
-    if not os.path.exists(path):
+    path = None
+    for filename in _emoji_filenames(char):
+        candidate = os.path.join(EMOJI_SVG_DIR, filename)
+        if os.path.exists(candidate):
+            path = candidate
+            break
+    if path is None:
         return None
     try:
         png_bytes = cairosvg.svg2png(url=path, output_width=size, output_height=size)
         return Image.open(BytesIO(png_bytes)).convert("RGBA")
     except Exception:
         return None
+
+
+# ==================== User Text Utils ====================
+_USER_PREFIX_SKIP_CHARS = "🗣\ufe0e\ufe0f\ufffd"
+
+
+def clean_user_text(text: str) -> str:
+    """Strip leading characters that cannot be rendered in the LCD UI.
+
+    ASR results occasionally start with a BOM/zero-width mark, a replacement
+    character, or the speaker emoji. Keep the first visible character onward.
+    """
+    for index, char in enumerate(text):
+        if (
+            char.isspace()
+            or char in _USER_PREFIX_SKIP_CHARS
+            or unicodedata.category(char) in ("Cc", "Cf")
+        ):
+            continue
+        return text[index:].rstrip()
+    return ""
 
 
 # ==================== Text Utils ====================

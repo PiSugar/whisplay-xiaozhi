@@ -32,6 +32,7 @@ from hardware.whisplay_daemon import create_whisplay_hardware
 from hardware.whisplay_model import detect_plus_output
 from hardware.usb_camera import is_capture_device, usb_camera_device
 from display.plus_ui import WhisplayPlusUI
+from display.text_utils import clean_user_text
 from display.ui_renderer import UIRenderer
 from audio.audio_codec import OpusEncoder, OpusDecoder
 from audio.audio_recorder import AudioRecorder
@@ -1038,6 +1039,7 @@ class Application:
 
     async def _on_stt(self, text: str):
         """Received ASR result from server."""
+        text = clean_user_text(text)
         log.info("STT: %s", text)
         if self._state != self.LISTENING:
             if _is_ignorable_stt(text):
@@ -1046,10 +1048,13 @@ class Application:
                 return
             log.warning("received STT while %s, ignoring: %s", self._state, text)
             return
+        if not text:
+            log.info("ignored empty STT")
+            return
         # Server recognized speech; stop recording (server VAD triggered)
         await self._stop_listening()
         self._update_display(status="Thinking...", emoji="🤔", activity="thinking")
-        self._update_display(text=f"🗣️ {text}", user_text=text)
+        self._update_display(text=text, user_text=text)
 
     async def _on_llm_emotion(self, emoji: str):
         """Received emotion/emoji from LLM."""

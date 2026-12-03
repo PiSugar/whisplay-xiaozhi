@@ -2,6 +2,7 @@ import unittest
 from unittest.mock import Mock, call, patch
 
 from display.plus_ui import WhisplayPlusUI, _clean_user_text
+from display.text_utils import _emoji_filenames
 from display.ui_renderer import DisplayState
 
 
@@ -10,6 +11,13 @@ class PlusTranscriptTests(unittest.TestCase):
         self.assertEqual(_clean_user_text("\ufeff\u200b🗣️\ufffd  「你好」🙂 "), "「你好」🙂")
         self.assertEqual(_clean_user_text("¿Qué tal?"), "¿Qué tal?")
         self.assertEqual(_clean_user_text("\ufffd\u200b🗣️"), "")
+
+    def test_emoji_filename_falls_back_without_variation_selector(self):
+        self.assertEqual(
+            list(_emoji_filenames("🗣️")),
+            ["1f5e3-fe0f.svg", "1f5e3.svg"],
+        )
+        self.assertEqual(list(_emoji_filenames("🗣")), ["1f5e3.svg"])
 
     def test_chat_events_do_not_fall_back_to_raw_notice_text(self):
         ui = object.__new__(WhisplayPlusUI)
